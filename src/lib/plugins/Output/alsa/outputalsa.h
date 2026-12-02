@@ -74,6 +74,8 @@ public:
     VolumeALSA();
     virtual ~VolumeALSA();
 
+    bool isValid() const;
+
     void setVolume(const VolumeSettings &vol) override;
     VolumeSettings volume() const override;
     VolumeFlags flags() const override;

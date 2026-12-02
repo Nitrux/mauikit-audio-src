@@ -409,6 +409,11 @@ VolumeALSA::~VolumeALSA()
         snd_mixer_close(m_mixer);
 }
 
+bool VolumeALSA::isValid() const
+{
+    return pcm_element != nullptr;
+}
+
 void VolumeALSA::setVolume(const VolumeSettings &vol)
 {
     if (!pcm_element)
@@ -459,7 +464,7 @@ int VolumeALSA::setupMixer(QString card, QString device)
 
     if (!pcm_element)
     {
-        qCWarning(plugin, "Failed to find mixer element");
+        qCDebug(plugin, "No mixer element found; using software volume");
         return -1;
     }
 

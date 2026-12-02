@@ -103,7 +103,7 @@ QStringList Qmmp::findPlugins(const QString &prefix)
     QStringList paths;
     for(const QFileInfo &info : pluginDir.entryInfoList({ u"*.dll"_s, u"*.so"_s }, QDir::Files))
         paths << info.canonicalFilePath();
-    qDebug() << "Looking for plugins at << " <<  pluginPath() << paths << pluginDir.path();
+    qCDebug(core) << "Looking for plugins at << " <<  pluginPath() << paths << pluginDir.path();
 
     return paths;
 }

@@ -42,7 +42,13 @@ Output* OutputALSAFactory::create()
 
 Volume *OutputALSAFactory::createVolume()
 {
-    return new VolumeALSA();
+    auto *volume = new VolumeALSA();
+    if (!volume->isValid())
+    {
+        delete volume;
+        return nullptr;
+    }
+    return volume;
 }
 
 QDialog *OutputALSAFactory::createSettings(QWidget *parent)

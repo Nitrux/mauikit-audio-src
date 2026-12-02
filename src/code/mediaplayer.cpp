@@ -8,13 +8,13 @@
 #include <qmmp/abstractengine.h>
 #include <qmmp/output.h>
 
-Q_LOGGING_CATEGORY(lcMauiAudioTrace, "mauikit.audio.trace", QtInfoMsg)
+Q_LOGGING_CATEGORY(lcMauiAudioTrace, "mauikit.audio.trace", QtWarningMsg)
 
 MediaPlayer::MediaPlayer(QObject *parent)
     : QObject{parent}
     , m_core(new SoundCore(this))
 {
-    qCInfo(lcMauiAudioTrace) << "media-player-created" << this
+    qCDebug(lcMauiAudioTrace) << "media-player-created" << this
                              << "core" << m_core
                              << "thread" << QThread::currentThreadId();
     m_preferredOutput = Output::currentFactory()->properties().shortName;
@@ -22,7 +22,7 @@ MediaPlayer::MediaPlayer(QObject *parent)
     connect(m_core, &SoundCore::finished, this, &MediaPlayer::finished);
     connect(m_core, &SoundCore::stateChanged, this, &MediaPlayer::stateChanged);
     connect(m_core, &SoundCore::stateChanged, this, [this](Qmmp::State state) {
-        qCInfo(lcMauiAudioTrace) << "core-state-changed" << this
+        qCDebug(lcMauiAudioTrace) << "core-state-changed" << this
                                  << "core" << m_core
                                  << "state" << static_cast<int>(state)
                                  << "source" << m_source
@@ -44,7 +44,7 @@ QUrl MediaPlayer::source() const
 
 void MediaPlayer::setSource(const QUrl &newSource)
 {
-    qCInfo(lcMauiAudioTrace) << "set-source" << this
+    qCDebug(lcMauiAudioTrace) << "set-source" << this
                              << "old" << m_source
                              << "new" << newSource
                              << "state" << static_cast<int>(m_core->state())
@@ -57,7 +57,7 @@ void MediaPlayer::setSource(const QUrl &newSource)
 
 void MediaPlayer::play()
 {
-    qCInfo(lcMauiAudioTrace) << "play-enter" << this
+    qCDebug(lcMauiAudioTrace) << "play-enter" << this
                              << "core" << m_core
                              << "source" << m_source
                              << "state" << static_cast<int>(m_core->state())
@@ -73,7 +73,7 @@ void MediaPlayer::play()
     }
 
     const auto ok = m_core->play(m_source.toLocalFile());
-    qCInfo(lcMauiAudioTrace) << "play-return" << this
+    qCDebug(lcMauiAudioTrace) << "play-return" << this
                              << "core" << m_core
                              << "ok" << ok
                              << "state" << static_cast<int>(m_core->state())
@@ -97,12 +97,12 @@ void MediaPlayer::pause()
 
 void MediaPlayer::stop()
 {
-    qCInfo(lcMauiAudioTrace) << "stop-enter" << this
+    qCDebug(lcMauiAudioTrace) << "stop-enter" << this
                              << "core" << m_core
                              << "state" << static_cast<int>(m_core->state())
                              << "thread" << QThread::currentThreadId();
     m_core->stop();
-    qCInfo(lcMauiAudioTrace) << "stop-return" << this
+    qCDebug(lcMauiAudioTrace) << "stop-return" << this
                              << "core" << m_core
                              << "state" << static_cast<int>(m_core->state())
                              << "thread" << QThread::currentThreadId();

@@ -20,6 +20,8 @@
 
 #include <QMetaType>
 #include <QThread>
+#include <QTimer>
+#include <QMutexLocker>
 #include <QIODevice>
 #include <QFile>
 #include "replaygain_p.h"
@@ -78,6 +80,7 @@ void QmmpAudioEngine::reset()
 
 void QmmpAudioEngine::clearDecoders()
 {
+    QMutexLocker decoderLocker(mutex());
     qCInfo(core) << "[VVAVE_AUDIO_TRACE] clear-decoders" << this
                  << "decoder" << m_decoder
                  << "queued" << m_decoders.count()
@@ -107,6 +110,7 @@ bool QmmpAudioEngine::play()
     if(isRunning() || m_decoders.isEmpty() || (m_output && m_output->isRunning()))
         return false;
 
+    QMutexLocker outputLocker(&m_outputMutex);
     delete m_output;
     prepareEffects(m_decoders.head());
     if(!(m_output = createOutput()))
@@ -268,6 +272,22 @@ void QmmpAudioEngine::pause()
     }
 }
 
+void QmmpAudioEngine::requestStop()
+{
+    m_user_stop = true;
+    if (!m_outputMutex.tryLock())
+    {
+        QTimer::singleShot(10, this, [this]() {
+            if (m_user_stop.load() && isRunning())
+                requestStop();
+        });
+        return;
+    }
+    if (m_output)
+        m_output->recycler()->cond()->wakeAll();
+    m_outputMutex.unlock();
+}
+
 void QmmpAudioEngine::stop()
 {
     qCInfo(core) << "[VVAVE_AUDIO_TRACE] engine-stop-enter" << this
@@ -276,20 +296,21 @@ void QmmpAudioEngine::stop()
                  << "output" << m_output
                  << "thread" << QThread::currentThreadId();
     m_user_stop = true;
-
-    if (m_output)
-        m_output->recycler()->cond()->wakeAll();
-
-    if(isRunning())
     {
-        if(m_decoder && m_inputs[m_decoder])
-            m_inputs[m_decoder]->stop();
-
-        wait();
+        QMutexLocker decoderLocker(mutex());
+        if (isRunning() && m_decoder && m_inputs.value(m_decoder))
+            m_inputs.value(m_decoder)->stop();
     }
-
-    if (m_output)
     {
+        QMutexLocker outputLocker(&m_outputMutex);
+        if (m_output)
+            m_output->recycler()->cond()->wakeAll();
+    }
+    if (isRunning())
+        wait();
+
+    {
+        QMutexLocker outputLocker(&m_outputMutex);
         delete m_output;
         m_output = nullptr;
     }
@@ -501,8 +522,11 @@ void QmmpAudioEngine::run()
                     m_output->recycler()->mutex()->unlock();
 
                     m_output->wait();
-                    delete m_output;
-                    m_output = createOutput();
+                    {
+                        QMutexLocker outputLocker(&m_outputMutex);
+                        delete m_output;
+                        m_output = createOutput();
+                    }
                     m_dithering->setFormats(m_decoder->audioParameters().format(),
                                             m_output->outputAudioParameters().format());
                     if(m_output)

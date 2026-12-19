@@ -1,5 +1,8 @@
 #include "mediaplayer.h"
 #include <QDebug>
+#include <QCoreApplication>
+#include <QPointer>
+#include <QTimer>
 #include <QLoggingCategory>
 #include <QThread>
 #include <QTime>
@@ -10,9 +13,29 @@
 
 Q_LOGGING_CATEGORY(lcMauiAudioTrace, "mauikit.audio.trace", QtWarningMsg)
 
+namespace {
+QPointer<SoundCore> retiringCore;
+QMetaObject::Connection retirementConnection;
+quint64 retirementRevision = 0;
+
+SoundCore *acquireCore(QObject *parent)
+{
+    if (retiringCore)
+    {
+        ++retirementRevision;
+        auto *core = retiringCore.data();
+        QObject::disconnect(retirementConnection);
+        retiringCore.clear();
+        core->setParent(parent);
+        return core;
+    }
+    return new SoundCore(parent);
+}
+}
+
 MediaPlayer::MediaPlayer(QObject *parent)
     : QObject{parent}
-    , m_core(new SoundCore(this))
+    , m_core(acquireCore(this))
 {
     qCDebug(lcMauiAudioTrace) << "media-player-created" << this
                              << "core" << m_core
@@ -20,6 +43,15 @@ MediaPlayer::MediaPlayer(QObject *parent)
     m_preferredOutput = Output::currentFactory()->properties().shortName;
 
     connect(m_core, &SoundCore::finished, this, &MediaPlayer::finished);
+    connect(m_core, &SoundCore::stopCompleted, this, [this]() {
+        Q_EMIT trackChanged();
+        Q_EMIT positionChanged();
+        if (m_playAfterStop)
+        {
+            m_playAfterStop = false;
+            play();
+        }
+    });
     connect(m_core, &SoundCore::stateChanged, this, &MediaPlayer::stateChanged);
     connect(m_core, &SoundCore::stateChanged, this, [this](Qmmp::State state) {
         qCDebug(lcMauiAudioTrace) << "core-state-changed" << this
@@ -35,6 +67,27 @@ MediaPlayer::MediaPlayer(QObject *parent)
     });
         connect(m_core, &SoundCore::stateChanged, this, &MediaPlayer::durationChanged);
 
+}
+
+MediaPlayer::~MediaPlayer()
+{
+    if (!QCoreApplication::instance())
+        return;
+    disconnect(m_core, nullptr, this, nullptr);
+    m_core->setParent(QCoreApplication::instance());
+    retiringCore = m_core;
+    const auto revision = ++retirementRevision;
+    QObject::disconnect(retirementConnection);
+    retirementConnection = connect(m_core, &SoundCore::stopCompleted, m_core, [core = m_core, revision]() {
+        QTimer::singleShot(0, core, [core, revision]() {
+            if (retirementRevision == revision && retiringCore == core)
+            {
+                retiringCore.clear();
+                delete core;
+            }
+        });
+    });
+    m_core->stopAsync();
 }
 
 QUrl MediaPlayer::source() const
@@ -57,6 +110,11 @@ void MediaPlayer::setSource(const QUrl &newSource)
 
 void MediaPlayer::play()
 {
+    if (m_core->isStopping())
+    {
+        m_playAfterStop = true;
+        return;
+    }
     qCDebug(lcMauiAudioTrace) << "play-enter" << this
                              << "core" << m_core
                              << "source" << m_source
@@ -101,13 +159,12 @@ void MediaPlayer::stop()
                              << "core" << m_core
                              << "state" << static_cast<int>(m_core->state())
                              << "thread" << QThread::currentThreadId();
-    m_core->stop();
+    m_playAfterStop = false;
+    m_core->stopAsync();
     qCDebug(lcMauiAudioTrace) << "stop-return" << this
                              << "core" << m_core
                              << "state" << static_cast<int>(m_core->state())
                              << "thread" << QThread::currentThreadId();
-    Q_EMIT trackChanged();
-    Q_EMIT positionChanged();
 }
 
 qint64 MediaPlayer::elapsed() const

@@ -35,6 +35,7 @@
 #include "metadatamanager.h"
 #include "qmmpsettings.h"
 #include "soundcore.h"
+#include <QTimer>
 
 SoundCore *SoundCore::m_instance = nullptr;
 
@@ -107,8 +108,47 @@ bool SoundCore::play(const QString &source, bool queue, qint64 offset)
     return true;
 }
 
+void SoundCore::stopAsync()
+{
+    if (m_asyncStopping)
+        return;
+    auto *engine = qobject_cast<QmmpAudioEngine *>(m_engine);
+    if (!engine || !engine->isRunning())
+    {
+        stop();
+        const auto revision = m_stopRevision;
+        QTimer::singleShot(0, this, [this, revision]() {
+            if (revision == m_stopRevision && !m_asyncStopping)
+                Q_EMIT stopCompleted();
+        });
+        return;
+    }
+    const auto revision = ++m_stopRevision;
+    m_asyncStopping = true;
+    m_path.clear();
+    qDeleteAll(m_sources);
+    m_sources.clear();
+    m_nextState = NO_ENGINE;
+    const auto finishStop = [this, engine, revision]() {
+        if (!m_asyncStopping || revision != m_stopRevision)
+            return;
+        disconnect(m_stopConnection);
+        m_asyncStopping = false;
+        if (m_engine == engine)
+            stop();
+        Q_EMIT stopCompleted();
+    };
+    m_stopConnection = connect(engine, &QThread::finished, this, finishStop, Qt::QueuedConnection);
+    engine->requestStop();
+    if (!engine->isRunning())
+        QTimer::singleShot(0, this, finishStop);
+}
+
 void SoundCore::stop()
 {
+    ++m_stopRevision;
+    disconnect(m_stopConnection);
+    m_asyncStopping = false;
     qCInfo(core) << "[VVAVE_AUDIO_TRACE] sound-core-stop-enter" << this
                  << "engine" << m_engine
                  << "pendingSources" << m_sources.count()

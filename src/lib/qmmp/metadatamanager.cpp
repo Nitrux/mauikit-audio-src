@@ -31,7 +31,8 @@
 #include "qmmpsettings.h"
 #include "metadatamanager.h"
 
-#define COVER_CACHE_SIZE 10
+#include <memory>
+#include <climits>
 
 MetaDataManager* MetaDataManager::m_instance = nullptr;
 
@@ -183,38 +184,40 @@ bool MetaDataManager::supports(const QString &fileName) const
     return false;
 }
 
-QImage MetaDataManager::getCover(const QString &url) const
+MetaDataManager::CoverCacheItem MetaDataManager::coverCacheItem(const QString &url) const
 {
-    QMutexLocker locker(&m_mutex);
-    for(int i = 0; i < m_cover_cache.size(); ++i)
+    quint64 generation;
     {
-        if(m_cover_cache[i]->url == url)
-            return m_cover_cache[i]->coverImage;
+        QMutexLocker locker(&m_mutex);
+        if (const auto *item = m_cover_cache.object(url))
+            return *item;
+        generation = m_coverCacheGeneration;
     }
 
-    m_cover_cache << createCoverCacheItem(url);
+    QMutexLocker loadLocker(&m_coverLoadMutex);
+    {
+        QMutexLocker locker(&m_mutex);
+        if (const auto *item = m_cover_cache.object(url))
+            return *item;
+    }
+    std::unique_ptr<CoverCacheItem> item(createCoverCacheItem(url));
+    const CoverCacheItem result = *item;
+    const qint64 bytes = item->coverImage.sizeInBytes()
+        + (item->url.size() + item->coverPath.size()) * sizeof(QChar) + sizeof(CoverCacheItem);
+    QMutexLocker locker(&m_mutex);
+    if (generation == m_coverCacheGeneration)
+        m_cover_cache.insert(url, item.release(), int(qMin<qint64>((bytes + 1023) / 1024, INT_MAX)));
+    return result;
+}
 
-    while(m_cover_cache.size() > COVER_CACHE_SIZE)
-        delete m_cover_cache.takeFirst();
-
-    return m_cover_cache.last()->coverImage;
+QImage MetaDataManager::getCover(const QString &url) const
+{
+    return coverCacheItem(url).coverImage;
 }
 
 QString MetaDataManager::getCoverPath(const QString &url) const
 {
-    QMutexLocker locker(&m_mutex);
-    for(int i = 0; i < m_cover_cache.size(); ++i)
-    {
-        if(m_cover_cache[i]->url == url)
-            return m_cover_cache[i]->coverPath;
-    }
-
-    m_cover_cache << createCoverCacheItem(url);
-
-    while(m_cover_cache.size() > COVER_CACHE_SIZE)
-        delete m_cover_cache.takeFirst();
-
-    return m_cover_cache.last()->coverPath;
+    return coverCacheItem(url).coverPath;
 }
 
 QString MetaDataManager::findCoverFile(const QString &fileName) const
@@ -290,7 +293,7 @@ MetaDataManager::CoverCacheItem *MetaDataManager::createCoverCacheItem(const QSt
 void MetaDataManager::clearCoverCache()
 {
     QMutexLocker locker(&m_mutex);
-    qDeleteAll(m_cover_cache);
+    ++m_coverCacheGeneration;
     m_cover_cache.clear();
 }
 

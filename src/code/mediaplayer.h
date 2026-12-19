@@ -60,6 +60,7 @@ public:
         FatalError   /*!< Playback cannot continue because of an output failure. */
     };Q_ENUM(State)
     explicit MediaPlayer(QObject *parent = nullptr);
+    ~MediaPlayer() override;
 
     QUrl source() const;
     void setSource(const QUrl &newSource);
@@ -118,6 +119,7 @@ Q_SIGNALS:
 private:
     QUrl m_source;
     SoundCore *m_core;
+    bool m_playAfterStop = false;
     QString m_preferredOutput;
 
     OutputFactory *findOutput(const QString &shortName);

@@ -56,6 +56,7 @@ public:
     bool enqueue(InputSource *source) override;
     void seek(qint64 time) override;
     void stop() override;
+    void requestStop();
     void pause() override;
     void addEffect(EffectFactory *factory);
     void removeEffect(EffectFactory *factory);
@@ -82,6 +83,7 @@ private:
     DecoderFactory *m_factory = nullptr;
     QList<Effect*> m_effects;
     QList<Effect*> m_blockedEffects;
+    QMutex m_outputMutex;
     OutputWriter *m_output = nullptr;
 
     std::atomic_bool m_done, m_finish, m_user_stop;

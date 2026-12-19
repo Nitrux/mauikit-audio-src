@@ -22,6 +22,8 @@
 #define METADATAMANAGER_H
 
 #include <QList>
+#include <QCache>
+#include <QMutex>
 #include <QStringList>
 #include <QImage>
 #include <QDir>
@@ -130,7 +132,10 @@ private:
 
     QFileInfoList findCoverFiles(QDir dir, int depth) const;
     CoverCacheItem *createCoverCacheItem(const QString &url) const;
-    mutable QList<CoverCacheItem *> m_cover_cache;
+    CoverCacheItem coverCacheItem(const QString &url) const;
+    mutable QCache<QString, CoverCacheItem> m_cover_cache{64 * 1024};
+    mutable quint64 m_coverCacheGeneration = 0;
+    mutable QMutex m_coverLoadMutex;
     QmmpSettings *m_settings;
     mutable QRecursiveMutex m_mutex;
 

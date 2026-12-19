@@ -176,6 +176,8 @@ public slots:
      *  Stops playback
      */
     void stop();
+    void stopAsync();
+    bool isStopping() const { return m_asyncStopping; }
     /*!
      *  Pauses/resumes playback
      */
@@ -186,6 +188,7 @@ public slots:
     void seek(qint64 pos);
 
 signals:
+    void stopCompleted();
     /*!
      * This signal is emitted when the stream reader fills it's buffer.
      * The argument \b progress indicates the current percentage of buffering completed.
@@ -266,6 +269,9 @@ private:
     StateHandler *m_handler;
     VolumeHandler *m_volumeControl;
     AbstractEngine *m_engine = nullptr;
+    bool m_asyncStopping = false;
+    quint64 m_stopRevision = 0;
+    QMetaObject::Connection m_stopConnection;
     QQueue<InputSource *> m_sources;
     NextEngineState m_nextState = NO_ENGINE;
 };
